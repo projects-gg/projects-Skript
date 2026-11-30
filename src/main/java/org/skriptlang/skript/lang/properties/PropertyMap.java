@@ -5,6 +5,8 @@ import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.properties.handlers.base.PropertyHandler;
 
 import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * A map of property handlers for different classes. Useful for storing which classes have which property handlers.
@@ -14,6 +16,15 @@ import java.util.HashMap;
  */
 @ApiStatus.Experimental
 public class PropertyMap<Handler extends PropertyHandler<?>> extends HashMap<Class<?>, Property.PropertyInfo<Handler>> {
+
+	/**
+	 * Runtime lookup cache (actual class to closest registered match). Kept apart from the map itself, which is
+	 * only written while the syntax is parsed: property expressions are also evaluated off the main thread
+	 * (PlaceholderAPI requests, async script sections), and caching into this HashMap during a lookup made a
+	 * concurrent lookup's key scan fail with ConcurrentModificationException. Misses are not cached
+	 * (ConcurrentHashMap takes no null values); a miss rescans the few registered classes.
+	 */
+	private final transient Map<Class<?>, Property.PropertyInfo<Handler>> lookupCache = new ConcurrentHashMap<>();
 
 	/**
 	 * Get the appropriate handler for the given input class.
@@ -47,6 +58,10 @@ public class PropertyMap<Handler extends PropertyHandler<?>> extends HashMap<Cla
 		if (super.containsKey(actualClass)) {
 			return super.get(actualClass);
 		}
+		Property.PropertyInfo<Handler> cached = lookupCache.get(actualClass);
+		if (cached != null) {
+			return cached;
+		}
 
 		Class<?> closestClass = null;
 		for (Class<?> candidateClass : keySet()) {
@@ -58,10 +73,21 @@ public class PropertyMap<Handler extends PropertyHandler<?>> extends HashMap<Cla
 			}
 		}
 
+		if (closestClass == null) {
+			return null;
+		}
 		var propertyInfo = super.get(closestClass);
-		// add to properties so we don't have to search again
-		put(actualClass, propertyInfo);
+		// cache the match so we don't have to search again
+		if (propertyInfo != null) {
+			lookupCache.put(actualClass, propertyInfo);
+		}
 		return propertyInfo;
+	}
+
+	@Override
+	public Property.PropertyInfo<Handler> put(Class<?> key, Property.PropertyInfo<Handler> value) {
+		lookupCache.clear();
+		return super.put(key, value);
 	}
 
 }
