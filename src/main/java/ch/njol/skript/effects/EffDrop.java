@@ -59,7 +59,6 @@ public class EffDrop extends Effect {
 	public void execute(Event e) {
 		Object[] os = drops.getArray(e);
 		for (Location l : locations.getArray(e)) {
-			Location itemDropLoc = l.clone().subtract(0.5, 0.5, 0.5); // dropItemNaturally adds 0.15 to 0.85 randomly to all coordinates
 			for (Object o : os) {
 				if (o instanceof Experience) {
 					ExperienceOrb orb = l.getWorld().spawn(l, ExperienceOrb.class);
@@ -71,7 +70,11 @@ public class EffDrop extends Effect {
 					for (ItemStack is : ((ItemType) o).getItem().getAll()) {
 						if (!ItemUtils.isAir(is.getType()) && is.getAmount() > 0) {
 							if (useVelocity) {
-								lastSpawned = l.getWorld().dropItemNaturally(itemDropLoc, is);
+								// Paper spreads the item by up to 0.25 around the given location itself (like vanilla
+								// Block.popResource). The old Bukkit offset of +0.15..0.85 is gone, so the former
+								// subtract(0.5, 0.5, 0.5) put the item in the lower corner of the block, inside the blocks
+								// around it, and the stuck-in-block push could move it through walls.
+								lastSpawned = l.getWorld().dropItemNaturally(l, is);
 							} else {
 								Item item = l.getWorld().dropItem(l, is);
 								item.teleport(l);
