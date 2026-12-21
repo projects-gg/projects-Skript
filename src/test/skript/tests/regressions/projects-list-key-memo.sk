@@ -43,3 +43,33 @@ test "list keys after reads":
 		{_mixed::*} is set
 		{_nested::*} is not set
 	assert indices of {_k::*} is "a", "b", "c" and "d" with "keys stay right after many reads"
+
+local function kmt_pref(p: text) returns objects:
+	set {_r::%{_p}%1} to 1
+	set {_r::%{_p}%2} to 2
+	# plain copies store keys nobody takes: more than the memo holds
+	loop 12 times:
+		set {_tmp::*} to {_r::*}
+	return {_r::*}
+
+local function kmt_keys(xs: objects) returns strings:
+	return indices of {_xs::*}
+
+local function kmt_rec(n: number) returns objects:
+	if {_n} <= 0:
+		set {_r::leaf} to 0
+		return {_r::*}
+	set {_r::*} to keyed kmt_rec({_n} - 1)
+	loop 3 times:
+		set {_tmp::*} to {_r::*}
+	set {_r::n%{_n}%} to {_n}
+	return {_r::*}
+
+test "many keyed providers in one consumer":
+	set {_k::*} to kmt_keys(keyed kmt_pref("a"), keyed kmt_pref("b"), keyed kmt_pref("c"), keyed kmt_pref("d"), keyed kmt_pref("e"), keyed kmt_pref("f"), keyed kmt_pref("g"), keyed kmt_pref("h"), keyed kmt_pref("i"), keyed kmt_pref("j"))
+	assert (join {_k::*} with ",") is "a1,a2,b1,b2,c1,c2,d1,d2,e1,e2,f1,f2,g1,g2,h1,h2,i1,i2,j1,j2" with "ten keyed calls keep their keys: %join {_k::*} with ","%"
+	set {_r::*} to keyed kmt_rec(12)
+	assert size of {_r::*} is 13 with "keyed recursion keeps every level: %size of {_r::*}%"
+	assert {_r::leaf} is 0 with "the deepest level keeps its key"
+	assert {_r::n12} is 12 with "the top level keeps its key"
+	assert {_r::n7} is 7 with "a middle level keeps its key"
