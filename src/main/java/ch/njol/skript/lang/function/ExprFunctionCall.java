@@ -3,6 +3,7 @@ package ch.njol.skript.lang.function;
 import ch.njol.skript.lang.Expression;
 import ch.njol.skript.lang.KeyProviderExpression;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
+import ch.njol.skript.lang.util.KeyMemo;
 import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.skript.util.Utils;
 import ch.njol.util.Kleenean;
@@ -16,16 +17,13 @@ import org.skriptlang.skript.lang.converter.Converters;
 
 import java.lang.reflect.Array;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.Map;
-import java.util.WeakHashMap;
 
 public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProviderExpression<T> {
 
 	private final FunctionReference<?> reference;
 	private final Class<? extends T>[] returnTypes;
 	private final Class<T> returnType;
-	private final Map<Event, String[]> cache = Collections.synchronizedMap(new WeakHashMap<>());
+	private static final String[] NO_KEYS = new String[0];
 
 	public ExprFunctionCall(FunctionReference<T> function) {
 		this(function, CollectionUtils.array(function.signature().returnType()));
@@ -65,7 +63,7 @@ public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProvi
 			// Function could not be resolved (defining script failed to load or was
 			// unloaded). execute() already reported the error above; avoid a hard NPE
 			// here and return no values, mirroring the empty-result path below.
-			cache.put(event, new String[0]);
+			KeyMemo.put(this, event, NO_KEYS);
 			//noinspection unchecked
 			return (T[]) Array.newInstance(returnType, 0);
 		}
@@ -75,7 +73,7 @@ public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProvi
 		//noinspection unchecked
 		T[] convertedValues = (T[]) Array.newInstance(returnType, values != null ? values.length : 0);
 		if (values == null || values.length == 0) {
-			cache.put(event, new String[0]);
+			KeyMemo.put(this, event, NO_KEYS);
 			return convertedValues;
 		}
 
@@ -86,19 +84,20 @@ public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProvi
 					keys[i] = null;
 			}
 			convertedValues = ArrayUtils.removeAllOccurrences(convertedValues, null);
-			cache.put(event, ArrayUtils.removeAllOccurrences(keys, null));
+			KeyMemo.put(this, event, ArrayUtils.removeAllOccurrences(keys, null));
 		} else {
 			convertedValues = ArrayUtils.removeAllOccurrences(convertedValues, null);
-			cache.put(event, generateNumericalKeys(convertedValues.length));
+			KeyMemo.put(this, event, convertedValues.length); // keys "0" to "n-1", built only if asked for
 		}
 		return convertedValues;
 	}
 
 	@Override
 	public @NotNull String @NotNull [] getArrayKeys(Event event) throws IllegalStateException {
-		if (!cache.containsKey(event))
+		String[] keys = KeyMemo.take(this, event);
+		if (keys == null)
 			throw new IllegalStateException();
-		return cache.remove(event);
+		return keys;
 	}
 
 	@Override
@@ -149,13 +148,6 @@ public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProvi
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
 		assert false;
 		return false;
-	}
-
-	private static String[] generateNumericalKeys(int length) {
-		String[] keys = new String[length];
-		for (int i = 0; i < length; i++)
-			keys[i] = String.valueOf(i);
-		return keys;
 	}
 
 }

@@ -14,6 +14,7 @@ import ch.njol.skript.lang.Condition;
 import ch.njol.skript.lang.Expression;
 import ch.njol.skript.lang.ExpressionList;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
+import ch.njol.skript.lang.Variable;
 import ch.njol.util.Kleenean;
 
 /**
@@ -57,6 +58,8 @@ public class CondIsSet extends Condition implements VerboseAssert {
 			return expr.getAnd();
 		}
 		assert expr.getAnd();
+		if (expr instanceof Variable<?> variable) // stops at the first value, no array or key copy
+			return isNegated() ^ variable.hasAnyValue(e);
 		final Object[] all = expr.getAll(e);
 		return isNegated() ^ (all.length != 0);
 	}

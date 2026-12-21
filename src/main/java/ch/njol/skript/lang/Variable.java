@@ -9,6 +9,7 @@ import ch.njol.skript.classes.Changer.ChangerUtils;
 import ch.njol.skript.classes.ClassInfo;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
 import ch.njol.skript.lang.parser.ParserInstance;
+import ch.njol.skript.lang.util.KeyMemo;
 import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.skript.registrations.Classes;
 import ch.njol.skript.structures.StructVariables.DefaultVariables;
@@ -70,8 +71,6 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
 	private final boolean list;
 
 	private final @Nullable Variable<?> source;
-	private final Map<Event, String[]> cache = Collections.synchronizedMap(new WeakHashMap<>());
-
 	private ListProvider listProvider = new ShallowListProvider();
 
 	@SuppressWarnings("unchecked")
@@ -442,9 +441,61 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
 
 		KeyedValue.UnzippedKeyValues<T> unzipped = KeyedValue.unzip(mappedValues);
 
-		cache.put(event, unzipped.keys().toArray(new String[0]));
+		KeyMemo.put(this, event, unzipped.keys());
 		//noinspection unchecked
 		return unzipped.values().toArray((T[]) Array.newInstance(superType, 0));
+	}
+
+	/**
+	 * The keys of the values {@link #getConvertedArray(Event)} returns, read without storing anything.
+	 */
+	private String[] getConvertedKeys(Event event) {
+		assert list;
+		KeyedValue<?>[] values = listProvider.getValues(event);
+		List<String> keys = new ArrayList<>(values.length);
+		for (KeyedValue<?> value : values) {
+			if (Converters.convert(value.value(), types) != null)
+				keys.add(value.key());
+		}
+		return keys.toArray(new String[0]);
+	}
+
+	/**
+	 * Whether {@link #getAll(Event)} would return at least one value.
+	 * For a list variable this stops at the first value that converts instead of copying and converting
+	 * the whole list, and it stores no keys.
+	 */
+	public boolean hasAnyValue(Event event) {
+		if (!list)
+			return getConverted(event) != null;
+		if (listProvider.getClass() != ShallowListProvider.class)
+			return getConvertedArray(event).length != 0;
+		Object rawValue = getRaw(event);
+		if (rawValue == null)
+			return false;
+		if (!(rawValue instanceof Map<?, ?> map))
+			return getConvertedArray(event).length != 0;
+		String prefix = null;
+		for (Entry<?, ?> entry : map.entrySet()) {
+			Object key = entry.getKey();
+			Object value = entry.getValue();
+			if (key == null || value == null)
+				continue;
+			if (value instanceof Map<?, ?> sublist)
+				value = sublist.get(null);
+			if (value == null)
+				continue;
+			if (value instanceof Player) {
+				if (prefix == null)
+					prefix = StringUtils.substring(name.toString(event), 0, -1);
+				value = convertIfOldPlayer(prefix + key, local, event, value);
+				if (value == null)
+					continue;
+			}
+			if (Converters.convert(value, types) != null)
+				return true;
+		}
+		return false;
 	}
 
 	private void set(Event event, @Nullable Object value) {
@@ -704,9 +755,11 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
 	public @NotNull String @NotNull [] getArrayKeys(Event event) throws SkriptAPIException {
 		if (!list)
 			throw new SkriptAPIException("Invalid call to getArrayKeys on non-list");
-		if (!cache.containsKey(event))
-			throw new IllegalStateException();
-		return cache.remove(event);
+		String[] keys = KeyMemo.take(this, event);
+		if (keys != null)
+			return keys;
+		// The values were read on another thread or too many reads ago: read the keys again.
+		return getConvertedKeys(event);
 	}
 
 	@Override

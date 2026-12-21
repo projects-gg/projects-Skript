@@ -1,0 +1,45 @@
+local function kmt_list() returns objects:
+	set {_r::alpha} to 1
+	set {_r::beta} to "two"
+	set {_r::gamma::x} to 3
+	set {_r::delta} to 4
+	return {_r::*}
+
+local function kmt_chain() returns objects:
+	return kmt_list()
+
+local function kmt_numbers(ns: numbers) returns numbers:
+	return {_ns::*}
+
+test "list is set without copying":
+	assert {_none::*} is not set with "an empty list is not set"
+	set {_nested::a::b} to 1
+	assert {_nested::*} is not set with "a list holding only a nested child is not set"
+	set {_nested::a} to 2
+	assert {_nested::*} is set with "a list with a value is set"
+	set {-kmt::g::x} to "a"
+	assert {-kmt::g::*} is set with "a global list with a value is set"
+	delete {-kmt::g::*}
+	assert {-kmt::g::*} is not set with "a deleted global list is not set"
+	set {_value::a} to 1
+	assert {_value::*} and {_nested::*} are set with "both lists are set"
+	assert {_value::*} or {_none::*} is set with "one of the lists is set"
+
+test "list keys after reads":
+	set {_mixed::a} to "x"
+	set {_mixed::b} to 2
+	set {_mixed::c} to "y"
+	set {_mixed::d} to 5
+	set {_k::*} to keyed {_mixed::*}
+	assert indices of {_k::*} is "a", "b", "c" and "d" with "a keyed copy keeps the keys"
+	set {_n::*} to keyed kmt_numbers(keyed {_mixed::*})
+	assert indices of {_n::*} is "b" and "d" with "converted values keep their own keys"
+	set {_f::*} to keyed kmt_list()
+	assert indices of {_f::*} is "alpha", "beta" and "delta" with "a returned list keeps its keys"
+	set {_c::*} to keyed kmt_chain()
+	assert indices of {_c::*} is "alpha", "beta" and "delta" with "a list returned through two functions keeps its keys"
+	loop 20 times:
+		set {_k::*} to keyed {_mixed::*}
+		{_mixed::*} is set
+		{_nested::*} is not set
+	assert indices of {_k::*} is "a", "b", "c" and "d" with "keys stay right after many reads"
