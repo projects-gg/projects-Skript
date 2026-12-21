@@ -6,8 +6,9 @@ import org.bukkit.entity.Ageable;
 import org.bukkit.entity.Entity;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Utility class for quick {@link Entity} methods
@@ -15,16 +16,23 @@ import java.util.Map;
 public class EntityUtils {
 
 	/**
-	 * Cache Skript EntityData -> Bukkit EntityType
+	 * Cache Skript EntityData -> Bukkit EntityType.
+	 * Filled once, on first use, under its own lock, and only read once {@link #spawnerTypesLoaded} is set:
+	 * events may ask from several threads at once (parallel world tickers).
 	 */
 	private static final BiMap<EntityData<?>, org.bukkit.entity.EntityType> SPAWNER_TYPES = HashBiMap.create();
-	private static final Map<Class<? extends Entity>, org.bukkit.entity.EntityType> CLASS_ENTITY_TYPE_MAP = new HashMap<>();
+	private static volatile boolean spawnerTypesLoaded;
+
+	/**
+	 * Cache Entity class -> closest Bukkit EntityType (empty when none fits), concurrent for the same reason.
+	 */
+	private static final Map<Class<? extends Entity>, Optional<org.bukkit.entity.EntityType>> CLASS_ENTITY_TYPE_MAP = new ConcurrentHashMap<>();
 
 	static {
 		for (org.bukkit.entity.EntityType entityType : org.bukkit.entity.EntityType.values()) {
 			Class<? extends Entity> entityClass = entityType.getEntityClass();
 			if (entityClass != null)
-				CLASS_ENTITY_TYPE_MAP.put(entityClass, entityType);
+				CLASS_ENTITY_TYPE_MAP.put(entityClass, Optional.of(entityType));
 		}
 	}
 
@@ -90,10 +98,17 @@ public class EntityUtils {
 	}
 
 	private static void loadSpawnerTypes() {
-		for (org.bukkit.entity.EntityType e : org.bukkit.entity.EntityType.values()) {
-			Class<? extends Entity> c = e.getEntityClass();
-			if (c != null)
-				SPAWNER_TYPES.put(EntityData.fromClass(c), e);
+		if (spawnerTypesLoaded)
+			return;
+		synchronized (SPAWNER_TYPES) {
+			if (spawnerTypesLoaded)
+				return;
+			for (org.bukkit.entity.EntityType e : org.bukkit.entity.EntityType.values()) {
+				Class<? extends Entity> c = e.getEntityClass();
+				if (c != null)
+					SPAWNER_TYPES.put(EntityData.fromClass(c), e);
+			}
+			spawnerTypesLoaded = true;
 		}
 	}
 
@@ -103,8 +118,7 @@ public class EntityUtils {
 	 * @return The correlating {@link org.bukkit.entity.EntityType}.
 	 */
 	public static org.bukkit.entity.EntityType toBukkitEntityType(EntityData<?> data) {
-		if (SPAWNER_TYPES.isEmpty())
-			loadSpawnerTypes();
+		loadSpawnerTypes();
 		EntityData<?> entityData = EntityData.fromClass(data.getType()); // Fix Comparison Issues
 		if (SPAWNER_TYPES.containsKey(entityData))
 			return SPAWNER_TYPES.get(entityData);
@@ -118,9 +132,9 @@ public class EntityUtils {
 	 * @return The exact or assignable {@link EntityType} or {@code null}
 	 */
 	public static @Nullable org.bukkit.entity.EntityType toBukkitEntityType(Class<? extends Entity> entityClass) {
-		if (CLASS_ENTITY_TYPE_MAP.containsKey(entityClass)) {
-			return CLASS_ENTITY_TYPE_MAP.get(entityClass);
-		}
+		Optional<org.bukkit.entity.EntityType> cached = CLASS_ENTITY_TYPE_MAP.get(entityClass);
+		if (cached != null)
+			return cached.orElse(null);
 		org.bukkit.entity.EntityType closestEntityType = null;
 		Class<? extends Entity> closestClass = null;
 		for (org.bukkit.entity.EntityType entityType : org.bukkit.entity.EntityType.values()) {
@@ -134,7 +148,7 @@ public class EntityUtils {
 				}
 			}
 		}
-		CLASS_ENTITY_TYPE_MAP.put(entityClass, closestEntityType);
+		CLASS_ENTITY_TYPE_MAP.put(entityClass, Optional.ofNullable(closestEntityType));
 		return closestEntityType;
 	}
 
@@ -144,8 +158,7 @@ public class EntityUtils {
 	 * @return The {@link EntityData}.
 	 */
 	public static EntityData<?> toSkriptEntityData(org.bukkit.entity.EntityType entityType) {
-		if (SPAWNER_TYPES.isEmpty())
-			loadSpawnerTypes();
+		loadSpawnerTypes();
 		return SPAWNER_TYPES.inverse().get(entityType);
 	}
 

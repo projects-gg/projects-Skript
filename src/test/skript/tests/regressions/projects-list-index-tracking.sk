@@ -1,0 +1,29 @@
+# Projects fork: deleting or removing a list entry must free its index for "add".
+# Skript 2.17.2 set leaves through TreeMap#compute, which deletes an entry without
+# IndexTrackingTreeMap noticing, so "add" kept counting past freed indices.
+
+test "projects list index reuse after delete and remove":
+	set {_l::*} to "a", "b", "c" and "d"
+	delete {_l::2}
+	add "e" to {_l::*}
+	assert {_l::2} is "e" with "add should reuse the index freed by delete"
+	assert size of {_l::*} is 4 with "size after delete and add"
+
+	delete {_l::4}
+	add "f" to {_l::*}
+	assert {_l::4} is "f" with "add should reuse a freed last index"
+	assert {_l::5} is not set with "add should not go past a freed last index"
+
+	remove "a" from {_l::*}
+	add "g" to {_l::*}
+	assert {_l::1} is "g" with "add should reuse the index freed by remove"
+
+	set {_l::3} to "h"
+	add "i" to {_l::*}
+	assert {_l::5} is "i" with "overwriting an index should not free it"
+
+	set {projects::itt::*} to "a", "b" and "c"
+	delete {projects::itt::2}
+	add "d" to {projects::itt::*}
+	assert {projects::itt::2} is "d" with "global list: add should reuse the index freed by delete"
+	delete {projects::itt::*}

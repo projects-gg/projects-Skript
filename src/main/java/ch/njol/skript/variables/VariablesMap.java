@@ -345,8 +345,13 @@ final class VariablesMap {
 			} else {
 				// Ran into leaf node
 				if (i == split.length - 1) {
-					// If we arrived at the end of the variable name, update parent
-					parent.compute(childNodeName, (k, v) -> value);
+					// If we arrived at the end of the variable name, update parent.
+					// Not compute(): TreeMap's own compute() deletes the entry without calling remove(), so
+					// IndexTrackingTreeMap would keep the deleted index and "add" would never reuse it.
+					if (value == null)
+						parent.remove(childNodeName);
+					else
+						parent.put(childNodeName, value);
 					break;
 				} else if (value != null) {
 					// Need to continue iteration, create new child node and put old value in it
