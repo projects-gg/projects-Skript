@@ -32,6 +32,7 @@ skript command:
 			config: Reloads the main config
 			aliases: Reloads the aliases configs (aliases-english.zip or plugin jar)
 			scripts: Reloads all scripts
+			last: Reloads the last script that was reloaded
 			<script>: Reloads a specific script or a folder of scripts
 		enable:
 			description: Enables all scripts or a specific one
@@ -45,6 +46,7 @@ skript command:
 			description: Check for updates or read the changelog
 			check: Checks for a new version
 			changes: Lists all changes since the current version
+		restore: Stores loaded scripts back as files. This is useful for restoring loaded scripts that have had their files deleted.
 		list: Lists all enabled and disabled scripts
 		info: Prints a message with links to Skript's aliases and documentation
 		gen-docs: Generates documentation using docs/templates in plugin folder
@@ -53,6 +55,7 @@ skript command:
 	invalid script: Can't find the script <grey>'<gold>%s<grey>'<red> in the scripts folder!
 	invalid folder: Can't find the folder <grey>'<gold>%s<grey>'<red> in the scripts folder!
 	reload:
+		no last file: <light red>No scripts have been reloaded yet. You must reload a script first.
 		warning line info: <gold><bold>Line %s:<gray> (%s)<reset>\n
 		error line info: <light red><bold>Line %s:<gray> (%s)<reset>\n
 		reloading: Reloading <gold>%s<reset>...
@@ -128,6 +131,10 @@ skript command:
 		server: Server Version: <aqua>%s
 		addons: Installed Skript Addons: <aqua>%s
 		dependencies: Installed dependencies: <aqua>%s
+	restore:
+		restoring: <white>Restoring scripts...
+		restored: <white>Restored all scripts and saved them inside the <gold>%s <white>directory
+		io error: <light red>Could not restore scripts: %s
 
 # -- Log Messages --
 log:
@@ -176,16 +183,14 @@ updater:
 
 # -- Commands --
 commands:
-	no permission message: §cBu komutu kullanabilmek için gerekli izniniz yok.
 	cooldown message: §cKomutları çok sık kullandınız. Daha sonra tekrar deneyin.
-	executable by players: §cBu komut sadece oyuncu tarafından çalıştırılabilir.
-	executable by console: §cBu komut sadece PROJECTS konsolunda çalıştırılabilir.
-	correct usage: §cDoğru kullanım
 	invalid argument: §7'%s'§c kullanılamıyor.
-	too many arguments: §cBu komut sadece şu şekilde kabul edilir, %2$s.
-	internal error: §cKomutu kullanmaya çalışırken bir hata oluştu.
 	no player starts with: §7%s §cadında çevrimiçi oyuncu bulunamadı.
 	multiple players start with: §7%s §cadıyla başlayan birden fazla oyuncu var.
+	invalid input for type: '%s' geçerli bir değer değil.
+	too many values: Yalnızca bir değer girebilirsiniz.
+	argument too small: Değer en az %s olmalıdır, girilen: %s.
+	argument too large: Değer en fazla %s olabilir, girilen: %s.
 
 # -- Hooks --
 hooks:

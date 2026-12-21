@@ -87,7 +87,7 @@ public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProvi
 			KeyMemo.put(this, event, ArrayUtils.removeAllOccurrences(keys, null));
 		} else {
 			convertedValues = ArrayUtils.removeAllOccurrences(convertedValues, null);
-			KeyMemo.put(this, event, convertedValues.length); // keys "0" to "n-1", built only if asked for
+			KeyMemo.put(this, event, convertedValues.length); // keys "1" to "n", built only if asked for
 		}
 		return convertedValues;
 	}
@@ -112,9 +112,12 @@ public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProvi
 			return (Expression<? extends R>) this;
 
 		Class<?> returns = reference.signature().returnType();
+		if (returns == null)
+			return null;
+
 		Class<?> converterType = Utils.getComponentType(returns);
 
-		if (Converters.converterExists(converterType, to))
+		if (converterType != null && Converters.converterExists(converterType, to))
 			return new ExprFunctionCall<>(reference, to);
 		return null;
 	}

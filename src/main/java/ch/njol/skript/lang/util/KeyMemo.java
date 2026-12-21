@@ -80,7 +80,7 @@ public final class KeyMemo {
 		if (stored instanceof Integer count) {
 			String[] array = new String[count];
 			for (int i = 0; i < count; i++)
-				array[i] = String.valueOf(i);
+				array[i] = String.valueOf(i + 1); // 1-based, as upstream since #8921
 			return array;
 		}
 		return ((List<String>) stored).toArray(new String[0]);

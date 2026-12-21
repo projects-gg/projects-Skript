@@ -80,24 +80,9 @@ public class SecLoop extends LoopSection {
 	protected @UnknownNullability Expression<?> expression;
 
 	// Synchronized for the same reason as LoopSection#currentLoopCounter: one parsed loop is
-	// shared by every execution of its trigger, and those can overlap on different threads.
-	private final transient Map<Event, Object> current = Collections.synchronizedMap(new WeakHashMap<>());
-	private final transient Map<Event, Iterator<?>> iteratorMap = Collections.synchronizedMap(new WeakHashMap<>());
-	private final transient Map<Event, Object> previous = Collections.synchronizedMap(new WeakHashMap<>());
-
-	/**
-	 * Values pulled off an iterator by {@link #getNext(Event)} that the next {@link #walk(Event)}
-	 * still has to hand out, for iterators that cannot peek without consuming.
-	 * <p>
-	 * Keyed by event like the rest of the loop state: this used to be a single field shared by
-	 * every execution of the loop, so an execution suspended by a {@code wait} would have its
-	 * stashed value handed to whichever execution walked next, giving that one a value from a
-	 * different event and silently skipping one of its own.
-	 * <p>
-	 * Only ever written when {@link #loopPeeking} is set, which is what lets the hot path in
-	 * {@link #walk(Event)} skip this map entirely for the loops that never peek.
-	 */
-	private final transient Map<Event, Object> nextValue = Collections.synchronizedMap(new WeakHashMap<>());
+	// shared by every execution of its trigger, and those can overlap on different threads
+	// (parallel world tickers). Each RunState is only touched by the execution that owns its event.
+	private final Map<Event, RunState> states = Collections.synchronizedMap(new WeakHashMap<>());
 
 	protected @Nullable TriggerItem actualNext;
 	private boolean guaranteedToLoop;
@@ -147,7 +132,8 @@ public class SecLoop extends LoopSection {
 
 	@Override
 	protected @Nullable TriggerItem walk(Event event) {
-		Iterator<?> iter = iteratorMap.get(event);
+		RunState state = states.get(event);
+		Iterator<?> iter = state != null ? state.iterator : null;
 		if (iter == null) {
 			if (iterableSingle) {
 				Object value = expression.getSingle(event);
@@ -164,34 +150,53 @@ public class SecLoop extends LoopSection {
 					? ((KeyedIterableExpression<?>) expression).keyedIterator(event)
 					: expression.iterator(event);
 				if (iter != null && iter.hasNext()) {
-					iteratorMap.put(event, iter);
+					if (state == null) {
+						state = new RunState();
+						states.put(event, state);
+					}
+					state.iterator = iter;
 				} else {
 					iter = null;
 				}
 			}
 		}
 
-		// Only a peeking loop can ever have stashed a value, so every other loop skips the map.
-		Object peeked = loopPeeking ? nextValue.remove(event) : null;
-
-		if (iter == null || (!iter.hasNext() && peeked == null)) {
+		Object nextValue = state != null ? state.next : null;
+		if (iter == null || (!iter.hasNext() && nextValue == null)) {
 			exit(event);
 			debug(event, false);
 			return actualNext;
 		} else {
-			previous.put(event, current.get(event));
-			if (peeked != null) {
-				this.store(event, peeked);
+			// only iterableSingle loops get here without a state, as they don't keep their iterator
+			if (state == null) {
+				state = new RunState();
+				states.put(event, state);
+			}
+			state.previous = state.current;
+			if (nextValue != null) {
+				advance(state, event, nextValue);
+				state.next = null;
 			} else if (iter.hasNext()) {
-				this.store(event, iter.next());
+				advance(state, event, iter.next());
 			}
 			return walk(event, true);
 		}
 	}
 
+	private void advance(RunState state, Event event, Object value) {
+		state.current = value;
+		state.counter++;
+		this.store(event, value);
+	}
+
+	/**
+	 * Called for each element, after it has become the current loop-value and the loop counter has been incremented.
+	 * Subclasses can override this to expose the element elsewhere, e.g. in variables.
+	 *
+	 * @param event the event the loop is running in
+	 * @param next the new current element
+	 */
 	protected void store(Event event, Object next) {
-		this.current.put(event, next);
-		this.currentLoopCounter.put(event, (currentLoopCounter.getOrDefault(event, 0L)) + 1);
 	}
 
 	@Override
@@ -205,33 +210,37 @@ public class SecLoop extends LoopSection {
 	}
 
 	public @Nullable Object getCurrent(Event event) {
-		return current.get(event);
+		RunState state = states.get(event);
+		return state != null ? state.current : null;
 	}
 
 	public @Nullable Object getNext(Event event) {
 		if (!loopPeeking)
 			return null;
-		Iterator<?> iter = iteratorMap.get(event);
-		if (iter == null)
+		RunState state = states.get(event);
+		if (state == null)
 			return null;
-		// Looking twice within one iteration must show the same value, so an already stashed one
-		// is handed back instead of pulling another off the iterator (which would skip a value).
-		// This is checked before hasNext() because a stash is still valid once the iterator is
-		// exhausted: the stashed value is exactly the one that has not been handed out yet.
-		Object stashed = nextValue.get(event);
-		if (stashed != null)
-			return stashed;
-		if (!iter.hasNext())
+		if (state.next != null) {
+			return state.next;
+		}
+		Iterator<?> iter = state.iterator;
+		if (iter == null || !iter.hasNext())
 			return null;
 		if (iter instanceof PeekingIterator<?> peekingIterator)
 			return peekingIterator.peek();
-		Object next = iter.next();
-		nextValue.put(event, next);
-		return next;
+		state.next = iter.next();
+		return state.next;
 	}
 
 	public @Nullable Object getPrevious(Event event) {
-		return previous.get(event);
+		RunState state = states.get(event);
+		return state != null ? state.previous : null;
+	}
+
+	@Override
+	public long getLoopCounter(Event event) {
+		RunState state = states.get(event);
+		return state != null ? state.counter : 1L;
 	}
 
 	public Expression<?> getLoopedExpression() {
@@ -263,11 +272,7 @@ public class SecLoop extends LoopSection {
 
 	@Override
 	public void exit(Event event) {
-		current.remove(event);
-		iteratorMap.remove(event);
-		previous.remove(event);
-		if (loopPeeking)
-			nextValue.remove(event);
+		states.remove(event);
 		super.exit(event);
 	}
 
@@ -305,6 +310,20 @@ public class SecLoop extends LoopSection {
 
 	public Expression<?> getExpression() {
 		return expression;
+	}
+
+	/**
+	 * Everything one run of this loop keeps between iterations, for one event.
+	 */
+	private static final class RunState {
+
+		// null for iterableSingle loops, which create a new iterator each iteration
+		@Nullable Iterator<?> iterator;
+		@Nullable Object previous;
+		@Nullable Object current;
+		@Nullable Object next;
+		long counter;
+
 	}
 
 }
