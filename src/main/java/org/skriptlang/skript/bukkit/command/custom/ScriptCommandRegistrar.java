@@ -22,6 +22,8 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -110,6 +112,25 @@ public final class ScriptCommandRegistrar {
 	 */
 	public static void register(ScriptBrigadierCommand command) {
 		PENDING_REGISTRATIONS.add(command);
+	}
+
+	/**
+	 * Projects fork: the permission of every registered script command, by each label it is registered under (its
+	 * aliases and namespaced labels included); commands that declare none are left out. Paper's command map wraps
+	 * Brigadier commands without their permission, and anew on every read, so plugins that list commands
+	 * (ProBotLinker's ask digest) read the permissions here.
+	 * @return An unmodifiable map from label to permission.
+	 */
+	public static Map<String, String> permissions() {
+		Map<String, String> permissions = new HashMap<>();
+		REGISTERED_COMMANDS.forEach((command, labels) -> {
+			String permission = command.permission();
+			if (permission == null || permission.isBlank())
+				return;
+			for (String label : labels)
+				permissions.put(label, permission);
+		});
+		return Collections.unmodifiableMap(permissions);
 	}
 
 	/**
