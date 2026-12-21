@@ -21,6 +21,7 @@ import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.addon.SkriptAddon;
 import org.skriptlang.skript.bukkit.command.custom.ScriptCommandEvent;
 import org.skriptlang.skript.bukkit.command.custom.ScriptCommandRegistrar;
+import org.skriptlang.skript.bukkit.command.custom.LegacyCommandSupport;
 import org.skriptlang.skript.bukkit.command.custom.ScriptBrigadierCommand;
 import org.skriptlang.skript.bukkit.command.custom.ScriptCommandExecutionEvent;
 import org.skriptlang.skript.bukkit.command.elements.structures.util.SubCommandEntryData;
@@ -120,6 +121,8 @@ public class StructCommand extends Structure {
 		command = new ScriptBrigadierCommand(getParser().getCurrentScript(), node, result.aliases(),
 			result.description(), result.usage(), result.prefix(), result.permission());
 		ScriptCommandRegistrar.register(command);
+		// Projects fork: players without the permission get the permission message, as before 2.17
+		LegacyCommandSupport.register(command, rootNode.getValue("permission message"));
 		SYNC_COMMANDS.set(true);
 
 		return true;
@@ -136,6 +139,7 @@ public class StructCommand extends Structure {
 	@Override
 	public void unload() {
 		ScriptCommandRegistrar.unregister(command);
+		LegacyCommandSupport.unregister(command);
 		SYNC_COMMANDS.set(true);
 	}
 

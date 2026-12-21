@@ -333,7 +333,8 @@ public class SubCommandEntryData extends EntryData<Result> {
 		}
 
 		// handle deprecated entries
-		if (entryContainer.hasEntry("permission message")) {
+		// Projects fork: a root command's permission message still works (LegacyCommandSupport)
+		if (entryContainer.hasEntry("permission message") && !parsingData.isEmpty()) {
 			ScriptWarning.printDeprecationWarning("The 'permission message' entry has been deprecated for removal in a future release." +
 				" Commands that a player does not have permission to execute are no longer sent to their client.");
 		}

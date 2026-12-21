@@ -52,7 +52,14 @@ public final class ScriptCommandRegistrar {
 	private static final SkriptIndexHelpTopic indexHelpTopic = new SkriptIndexHelpTopic();
 
 	@ApiStatus.Internal
+	private static boolean legacySupportRegistered;
+
 	public static void init(JavaPlugin plugin) {
+		// Projects fork: permission messages and case-insensitive labels, as before 2.17
+		if (!legacySupportRegistered) {
+			legacySupportRegistered = true;
+			Bukkit.getPluginManager().registerEvents(new LegacyCommandSupport(), plugin);
+		}
 		plugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, commands -> {
 			commandRegistrar = commands.registrar();
 

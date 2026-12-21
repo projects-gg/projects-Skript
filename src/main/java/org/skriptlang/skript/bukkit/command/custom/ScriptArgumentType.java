@@ -121,12 +121,14 @@ public class ScriptArgumentType<T> implements CustomArgumentType<Object, String>
 			}
 			return DoubleArgumentType.doubleArg(min.doubleValue(), max.doubleValue());
 		})),
+		// Projects fork: a single player also takes the start of a name, as before 2.17 (PrefixPlayerArgument)
 		Map.entry(Player.class, new NativeArgumentData(true, false, data ->
-			data.isSingle() ? ArgumentTypes.player() : ArgumentTypes.players())),
+			data.isSingle() ? new PrefixPlayerArgument(data) : ArgumentTypes.players())),
 		Map.entry(Entity.class, new NativeArgumentData(true, false, data ->
 			data.isSingle() ? ArgumentTypes.entity() : ArgumentTypes.entities())),
 		Map.entry(GameMode.class, new NativeArgumentData(ignored -> ArgumentTypes.gameMode())),
-		Map.entry(World.class, new NativeArgumentData(ignored -> ArgumentTypes.world())),
+		// Projects fork: no native World argument. It takes dimension keys (minecraft:the_nether), so world names
+		// such as world_nether, which scripts pass (/tppos ... %world of {_location}%), stopped working.
 		Map.entry(UUID.class, new NativeArgumentData(ignored -> ArgumentTypes.uuid())),
 		Map.entry(BlockData.class, new NativeArgumentData(ignored -> new Converted<BlockData, BlockState>() {
 			@Override
@@ -448,6 +450,47 @@ public class ScriptArgumentType<T> implements CustomArgumentType<Object, String>
 				return (ArgumentType) getNativeStringType(stringType);
 			}
 
+		}
+
+	}
+
+
+	/**
+	 * Projects fork: a single player argument that, as before Skript 2.17, also takes the start of an online player's
+	 * name ("Fla" for Flasee) and answers with Skript's own messages when no player or several players match.
+	 * Selectors ({@code @p}, {@code @s}, ...) go to the native argument. The client sees the native player argument,
+	 * so it still suggests names and checks what is typed.
+	 */
+	public static final class PrefixPlayerArgument implements CustomArgumentType<Object, Object> {
+
+		private final ScriptArgumentType<?> skriptType;
+
+		public PrefixPlayerArgument(ArgumentData<?> argument) {
+			skriptType = new ScriptArgumentType<>(argument, StringArgumentType.word());
+		}
+
+		@Override
+		public @NotNull Object parse(@NotNull StringReader reader) throws CommandSyntaxException {
+			throw new UnsupportedOperationException("This method will never be called.");
+		}
+
+		@Override
+		public <S> @NotNull Object parse(@NotNull StringReader reader, @NotNull S source) throws CommandSyntaxException {
+			if (reader.canRead() && reader.peek() == '@')
+				return ArgumentTypes.player().parse(reader, source);
+			return skriptType.parse(reader);
+		}
+
+		@Override
+		public <S> @NotNull CompletableFuture<Suggestions> listSuggestions(@NotNull CommandContext<S> context,
+																		   @NotNull SuggestionsBuilder builder) {
+			return ArgumentTypes.player().listSuggestions(context, builder);
+		}
+
+		@Override
+		public @NotNull ArgumentType<Object> getNativeType() {
+			//noinspection rawtypes, unchecked
+			return (ArgumentType) ArgumentTypes.player();
 		}
 
 	}

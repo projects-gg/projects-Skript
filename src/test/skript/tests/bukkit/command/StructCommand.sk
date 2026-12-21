@@ -273,12 +273,14 @@ test "StructCommand":
 	catch runtime errors:
 		execute command "test-args-ranged-2 4s 5s"
 	if running minecraft "1.21.6":
-		assert last caught runtime errors starts with "Failed to execute command: Expected a value greater than or equal to 5 seconds, but got 4 seconds."
+		# Projects fork: commands.argument too small is Turkish
+		assert last caught runtime errors starts with "Failed to execute command: Değer en az 5"
 	assert {-test-args-ranged-2::*} is (6 seconds) and (5 seconds) with "argument below range was accepted"
 	catch runtime errors:
 		execute command "test-args-ranged-2 5s 11s"
 	if running minecraft "1.21.6":
-		assert last caught runtime errors starts with "Failed to execute command: Expected a value less than or equal to 10 seconds, but got 11 seconds."
+		# Projects fork: commands.argument too large is Turkish
+		assert last caught runtime errors starts with "Failed to execute command: Değer en fazla 10"
 	assert {-test-args-ranged-2::*} is (6 seconds) and (5 seconds) with "argument above range was accepted"
 
 	execute command "test-args-choice a"
