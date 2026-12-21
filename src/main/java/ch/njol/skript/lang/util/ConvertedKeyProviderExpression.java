@@ -24,8 +24,8 @@ import java.util.function.Consumer;
  */
 public class ConvertedKeyProviderExpression<F, T> extends ConvertedExpression<F, T> implements KeyProviderExpression<T>, KeyReceiverExpression<T> {
 
-	private final WeakHashMap<Event, String[]> arrayKeysCache = new WeakHashMap<>();
-	private final WeakHashMap<Event, String[]> allKeysCache = new WeakHashMap<>();
+	// KeyMemo keeps the keys of getArray under this expression and those of getAll under this token
+	private final Object allKeysOwner = new Object();
 	private final boolean supportsKeyedChange;
 
 	public ConvertedKeyProviderExpression(KeyProviderExpression<? extends F> source, Class<T> to, ConverterInfo<? super F, ? extends T> info) {
@@ -43,7 +43,7 @@ public class ConvertedKeyProviderExpression<F, T> extends ConvertedExpression<F,
 		if (!canReturnKeys()) {
 			return super.getArray(event);
 		}
-		return get(getSource().getArray(event), getSource().getArrayKeys(event), keys -> arrayKeysCache.put(event, keys));
+		return get(getSource().getArray(event), getSource().getArrayKeys(event), keys -> KeyMemo.put(this, event, keys));
 	}
 
 	@Override
@@ -51,7 +51,7 @@ public class ConvertedKeyProviderExpression<F, T> extends ConvertedExpression<F,
 		if (!canReturnKeys()) {
 			return super.getAll(event);
 		}
-		return get(getSource().getAll(event), getSource().getAllKeys(event), keys -> allKeysCache.put(event, keys));
+		return get(getSource().getAll(event), getSource().getAllKeys(event), keys -> KeyMemo.put(allKeysOwner, event, keys));
 	}
 
 	private T[] get(F[] source, String[] keys, Consumer<String[]> convertedKeysConsumer) {
@@ -72,16 +72,18 @@ public class ConvertedKeyProviderExpression<F, T> extends ConvertedExpression<F,
 
 	@Override
 	public @NotNull String @NotNull [] getArrayKeys(Event event) throws IllegalStateException {
-		if (!arrayKeysCache.containsKey(event))
+		String[] keys = KeyMemo.take(this, event);
+		if (keys == null)
 			throw new IllegalStateException();
-		return arrayKeysCache.remove(event);
+		return keys;
 	}
 
 	@Override
 	public @NotNull String @NotNull [] getAllKeys(Event event) {
-		if (!allKeysCache.containsKey(event))
+		String[] keys = KeyMemo.take(allKeysOwner, event);
+		if (keys == null)
 			throw new IllegalStateException();
-		return allKeysCache.remove(event);
+		return keys;
 	}
 
 	@Override

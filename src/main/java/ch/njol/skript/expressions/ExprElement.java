@@ -9,6 +9,7 @@ import ch.njol.skript.doc.Since;
 import ch.njol.skript.lang.*;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
 import ch.njol.skript.lang.simplification.SimplifiedLiteral;
+import ch.njol.skript.lang.util.KeyMemo;
 import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.skript.util.LiteralUtils;
 import ch.njol.skript.util.Patterns;
@@ -122,8 +123,6 @@ public class ExprElement<T> extends SimpleExpression<T> implements KeyProviderEx
 
 	}
 
-	private final Map<Event, List<String>> cache = new WeakHashMap<>();
-
 	private Expression<? extends T> expr;
 	private @Nullable Expression<Integer> startIndex, endIndex;
 	private ElementType type;
@@ -153,7 +152,7 @@ public class ExprElement<T> extends SimpleExpression<T> implements KeyProviderEx
 	protected T @Nullable [] get(Event event) {
 		if (keyed) {
 			KeyedValue.UnzippedKeyValues<T> unzipped = KeyedValue.unzip(keyedIterator(event));
-			cache.put(event, unzipped.keys());
+			KeyMemo.put(this, event, unzipped.keys());
 			//noinspection unchecked
 			T[] empty = (T[]) Array.newInstance(getReturnType(), 0);
 			return unzipped.values().toArray(empty);
@@ -180,9 +179,10 @@ public class ExprElement<T> extends SimpleExpression<T> implements KeyProviderEx
 	public @NotNull String @NotNull [] getArrayKeys(Event event) throws IllegalStateException {
 		if (!keyed)
 			throw new UnsupportedOperationException();
-		if (!cache.containsKey(event))
+		String[] keys = KeyMemo.take(this, event);
+		if (keys == null)
 			throw new SkriptAPIException("Cannot call getArrayKeys() before calling getArray() or getAll()");
-		return cache.remove(event).toArray(new String[0]);
+		return keys;
 	}
 
 	@Override

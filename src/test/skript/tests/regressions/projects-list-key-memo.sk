@@ -73,3 +73,27 @@ test "many keyed providers in one consumer":
 	assert {_r::leaf} is 0 with "the deepest level keeps its key"
 	assert {_r::n12} is 12 with "the top level keeps its key"
 	assert {_r::n7} is 7 with "a middle level keeps its key"
+
+test "filter, transform, element and conversion keep keys":
+	set {_m::a} to "x"
+	set {_m::b} to 2
+	set {_m::c} to "y"
+	set {_m::d} to 5
+	set {_f::*} to keyed ({_m::*} where [input is 2 or 5])
+	set {_s} to join (indices of {_f::*}) with ","
+	assert {_s} is "b,d" with "a keyed filter keeps the keys: %{_s}%"
+	set {_t::*} to keyed ({_m::*} transformed using ["%input%!"])
+	set {_s} to join (indices of {_t::*}) with ","
+	assert {_s} is "a,b,c,d" with "a keyed transform keeps the keys: %{_s}%"
+	assert {_t::b} is "2!" with "a keyed transform keeps each value with its key"
+	set {_e::*} to first 2 elements of keyed {_m::*}
+	set {_s} to join (indices of {_e::*}) with ","
+	assert {_s} is "a,b" with "keyed elements keep the keys: %{_s}%"
+	set {_c::*} to keyed kmt_numbers(keyed ({_m::*} where [input is set]))
+	set {_s} to join (indices of {_c::*}) with ","
+	assert {_s} is "b,d" with "a converted keyed filter keeps the keys of the converted values: %{_s}%"
+	loop 20 times:
+		set {_x::*} to {_m::*} where [input is 2 or 5]
+		set {_f::*} to keyed ({_m::*} where [input is 2 or 5])
+	set {_s} to join (indices of {_f::*}) with ","
+	assert {_s} is "b,d" with "filter keys stay right after many reads: %{_s}%"

@@ -6,6 +6,7 @@ import ch.njol.skript.doc.*;
 import ch.njol.skript.lang.*;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
 import ch.njol.skript.lang.parser.ParserInstance;
+import ch.njol.skript.lang.util.KeyMemo;
 import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.skript.registrations.Classes;
 import ch.njol.skript.util.LiteralUtils;
@@ -49,8 +50,6 @@ public class ExprTransform extends SimpleExpression<Object> implements InputSour
 		if (!ParserInstance.isRegistered(InputData.class))
 			ParserInstance.registerData(InputData.class, InputData::new);
 	}
-
-	private final Map<Event, List<String>> cache = new WeakHashMap<>();
 
 	private boolean keyed;
 	private @UnknownNullability Expression<?> mappingExpr;
@@ -126,15 +125,16 @@ public class ExprTransform extends SimpleExpression<Object> implements InputSour
 		if (!canReturnKeys())
 			return Converters.convertStrictly(Iterators.toArray(iterator(event), Object.class), getReturnType());
 		KeyedValue.UnzippedKeyValues<Object> unzipped = KeyedValue.unzip(keyedIterator(event));
-		cache.put(event, unzipped.keys());
+		KeyMemo.put(this, event, unzipped.keys());
 		return Converters.convertStrictly(unzipped.values().toArray(), getReturnType());
 	}
 
 	@Override
 	public @NotNull String @NotNull [] getArrayKeys(Event event) throws IllegalStateException {
-		if (!cache.containsKey(event))
+		String[] keys = KeyMemo.take(this, event);
+		if (keys == null)
 			throw new IllegalStateException();
-		return cache.remove(event).toArray(new String[0]);
+		return keys;
 	}
 
 	@Override
