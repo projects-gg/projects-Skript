@@ -183,6 +183,7 @@ updater:
 
 # -- Commands --
 commands:
+	no permission message: §cBu komutu kullanabilmek için gerekli izniniz yok.
 	cooldown message: §cKomutları çok sık kullandınız. Daha sonra tekrar deneyin.
 	invalid argument: §7'%s'§c kullanılamıyor.
 	no player starts with: §7%s §cadında çevrimiçi oyuncu bulunamadı.
