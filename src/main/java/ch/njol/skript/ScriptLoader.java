@@ -1442,11 +1442,12 @@ public class ScriptLoader {
 		if (name == null || name.isEmpty())
 			return null;
 
-		if (name.endsWith("/") || name.endsWith("\\")) { // Always allow '/' and '\' regardless of OS
-			name = name.replace('/', File.separatorChar).replace('\\', File.separatorChar);
-		} else if (!StringUtils.endsWithIgnoreCase(name, ".sk")) {
+		// Always allow '/' and '\' regardless of OS; the keys of scriptsByName hold the separator of the OS
+		name = name.replace('/', File.separatorChar).replace('\\', File.separatorChar);
+		if (!name.endsWith(File.separator) && !StringUtils.endsWithIgnoreCase(name, ".sk")) {
 			int dot = name.lastIndexOf('.');
-			if (dot > 0 && !name.substring(dot + 1).isEmpty())
+			// only the file's own name has an extension, a folder may hold a dot
+			if (dot > name.lastIndexOf(File.separatorChar) + 1 && !name.substring(dot + 1).isEmpty())
 				return null;
 			name = name + ".sk";
 		}

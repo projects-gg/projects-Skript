@@ -1,0 +1,8 @@
+test "loaded script by a name with either separator":
+	set {_name} to name of the current script
+	assert {_name} contains "script name separators" with "unexpected name: %{_name}%"
+	replace all "\" with "/" in {_name}
+	assert {_name} contains "/" with "this test has to stand in a folder: %{_name}%"
+	assert script {_name} is loaded with "not found by the name with / (%{_name}%)"
+	replace all "/" with "\" in {_name}
+	assert script {_name} is loaded with "not found by the name with \ (%{_name}%)"
