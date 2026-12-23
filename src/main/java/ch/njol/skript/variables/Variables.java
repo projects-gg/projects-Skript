@@ -49,7 +49,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
@@ -340,12 +339,41 @@ public class Variables {
 	 * becomes a park/unpark pair instead of an uncontended CAS. Under Skript's read rate the queue
 	 * never drains and the convoy sustains itself, which parks the server thread indefinitely.
 	 * <p>
-	 * Readers cannot starve a writer here: global writes go through
-	 * {@link #setVariable(String, Object)}, which uses a barging {@code tryLock} (unaffected by the
-	 * fairness policy) and falls back to {@link #changeQueue}. The only blocking write lock
-	 * acquisitions happen while loading and while shutting down, when nothing is reading.
+	 * Global writes go through {@link #setVariable(String, Object)}, which takes the write lock with
+	 * {@link #lockForWriting()}: it tries again for a moment (barging, so no reader queues behind it) and
+	 * waits only when that was not enough. No reader may therefore hold the lock for long, see
+	 * {@link #copyVariablesTree()}.
 	 */
-	static final ReadWriteLock variablesLock = new ReentrantReadWriteLock(false);
+	static final ReentrantReadWriteLock variablesLock = new ReentrantReadWriteLock(false);
+
+	/**
+	 * How long a writer keeps trying before it waits in line. Readers hold the lock for about a microsecond.
+	 */
+	private static final long WRITE_SPIN_NANOS = 100_000;
+
+	/**
+	 * Takes the write lock, so that a write is done when {@link #setVariable(String, Object)} returns.
+	 * <p>
+	 * A write that was only queued is not seen by everything its own thread reads next: a deleted list still
+	 * answered for its elements, and a new element was missing from its list.
+	 *
+	 * @return false if this thread holds the read lock itself and would wait for itself
+	 */
+	private static boolean lockForWriting() {
+		Lock lock = variablesLock.writeLock();
+		if (lock.tryLock())
+			return true;
+		if (variablesLock.getReadHoldCount() > 0)
+			return false;
+		long start = System.nanoTime();
+		do {
+			Thread.onSpinWait();
+			if (lock.tryLock())
+				return true;
+		} while (System.nanoTime() - start < WRITE_SPIN_NANOS);
+		lock.lock();
+		return true;
+	}
 
 	/**
 	 * The {@link VariablesMap} storing global variables,
@@ -752,11 +780,11 @@ public class Variables {
 	 * @param value the value, or {@code null} to delete the variable.
 	 */
 	static void setVariable(String name, @Nullable Object value) {
-		if (variablesLock.writeLock().tryLock()) {
+		if (lockForWriting()) {
 			List<VariableChange> applied = null;
 			try {
-				if (!changeQueue.isEmpty()) { // Process older, queued changes if available
-					applied = applyChangeQueue(DRAIN_BATCH_SIZE);
+				if (!changeQueue.isEmpty()) { // Process older, queued changes first, all of them: they may name this variable
+					applied = applyChangeQueue(Integer.MAX_VALUE);
 				}
 				// Process requested change
 				variables.setVariable(name, value);
@@ -776,7 +804,7 @@ public class Variables {
 			}
 			saveVariableChange(name, value);
 		} else {
-			// Couldn't acquire variable write lock, queue the change (blocking here is a bad idea)
+			// This thread is reading right now: the change waits until it is done
 			queueVariableChange(name, value);
 		}
 	}
@@ -1179,26 +1207,58 @@ public class Variables {
 	}
 
 	/**
-	 * Creates a structural deep copy of the global variables tree.
+	 * Creates a structural deep copy of the global variables a storage saves (no ephemeral ones).
+	 * Values are shared by reference: Skript replaces values on change rather than mutating them in place.
 	 * <p>
-	 * Caller must hold the read lock — but only for the duration of the copy
-	 * (milliseconds), instead of for a whole storage rewrite. Values are shared
-	 * by reference: Skript replaces values on change rather than mutating them
-	 * in place, so the snapshot stays a consistent point-in-time view.
+	 * Takes the read lock itself, for {@link TreeCopy#BATCH_SIZE} entries at a time: a writer waits for the
+	 * lock, and the server thread writes all the time. The copy therefore spans the few milliseconds it takes,
+	 * it is not the state of one moment.
 	 */
-	@SuppressWarnings("unchecked")
 	static TreeMap<String, Object> copyVariablesTree() {
-		return copyTree(variables.treeMap);
+		variablesLock.readLock().lock();
+		try {
+			return new TreeCopy().copy(variables.treeMap, true);
+		} finally {
+			variablesLock.readLock().unlock();
+		}
 	}
 
-	private static TreeMap<String, Object> copyTree(TreeMap<String, Object> map) {
-		TreeMap<String, Object> copy = new TreeMap<>(map.comparator());
-		for (Entry<String, Object> entry : map.entrySet()) {
-			Object value = entry.getValue();
-			//noinspection unchecked
-			copy.put(entry.getKey(), value instanceof TreeMap ? copyTree((TreeMap<String, Object>) value) : value);
+	private static final class TreeCopy {
+
+		private static final int BATCH_SIZE = 256;
+
+		private int left = BATCH_SIZE;
+
+		/**
+		 * Goes on from the last key rather than with an iterator, as the map may change between two batches.
+		 */
+		@SuppressWarnings("unchecked")
+		TreeMap<String, Object> copy(TreeMap<String, Object> map, boolean root) {
+			TreeMap<String, Object> copy = new TreeMap<>(map.comparator());
+			Entry<String, Object> entry = map.firstEntry();
+			while (entry != null) {
+				String key = entry.getKey();
+				Object value = entry.getValue();
+				if (!root || !key.startsWith(Variable.EPHEMERAL_VARIABLE_TOKEN))
+					copy.put(key, value instanceof TreeMap ? copy((TreeMap<String, Object>) value, false) : value);
+				if (--left <= 0)
+					letWritersIn();
+				entry = map.higherEntry(key);
+			}
+			return copy;
 		}
-		return copy;
+
+		private void letWritersIn() {
+			variablesLock.readLock().unlock();
+			try {
+				for (int i = 0; i < 50; i++)
+					Thread.onSpinWait();
+			} finally {
+				variablesLock.readLock().lock();
+			}
+			left = BATCH_SIZE;
+		}
+
 	}
 
 	/**

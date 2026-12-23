@@ -372,17 +372,9 @@ public class FlatFileStorage extends VariablesStorage {
 				backupTask.cancel();
 		}
 
-		// Snapshot the variables tree under the read lock, then serialize and write
-		// to disk WITHOUT the lock. Holding the read lock for the whole rewrite
-		// forced every write into the change queue for seconds; the accumulated
-		// backlog then drained in one long write lock hold (tick spike source).
-		TreeMap<String, Object> snapshot;
-		Variables.getReadLock().lock();
-		try {
-			snapshot = Variables.copyVariablesTree();
-		} finally {
-			Variables.getReadLock().unlock();
-		}
+		// Copy the variables tree first, then serialize and write to disk WITHOUT the
+		// variables lock: a write of the server thread waits for that lock.
+		TreeMap<String, Object> snapshot = Variables.copyVariablesTree();
 
 		try {
 			synchronized (connectionLock) {
