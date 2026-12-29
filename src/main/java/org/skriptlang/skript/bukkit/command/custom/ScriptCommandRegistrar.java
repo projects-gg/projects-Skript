@@ -7,6 +7,7 @@ import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandMap;
+import org.bukkit.entity.Player;
 import org.bukkit.help.GenericCommandHelpTopic;
 import org.bukkit.help.HelpMap;
 import org.bukkit.help.HelpTopic;
@@ -49,7 +50,6 @@ public final class ScriptCommandRegistrar {
 	private static @Nullable MethodHandle SET_VALID;
 	private static @Nullable MethodHandle INVALIDATE;
 	private static @Nullable MethodHandle REMOVE_COMMAND;
-	private static @Nullable MethodHandle SYNC_COMMANDS;
 
 	private static final SkriptIndexHelpTopic indexHelpTopic = new SkriptIndexHelpTopic();
 
@@ -94,7 +94,6 @@ public final class ScriptCommandRegistrar {
 				Class<?> rootClass = commandRegistrar.getDispatcher().getRoot().getClass();
 				REMOVE_COMMAND = MethodHandles.privateLookupIn(rootClass, lookup)
 					.findVirtual(rootClass, "removeCommand", MethodType.methodType(void.class, String.class));
-				SYNC_COMMANDS = lookup.findVirtual(Bukkit.getServer().getClass(), "syncCommands", MethodType.methodType(void.class));
 			} catch (NoSuchMethodException | IllegalAccessException e) {
 				useSafeReload = true;
 			}
@@ -151,13 +150,13 @@ public final class ScriptCommandRegistrar {
 			Bukkit.reloadData();
 			return;
 		}
-		assert SET_VALID != null && INVALIDATE != null && SYNC_COMMANDS != null;
+		assert SET_VALID != null && INVALIDATE != null;
 
 		try {
 			SET_VALID.invoke(commandRegistrar);
 			processRegistrationSet();
 			INVALIDATE.invoke(commandRegistrar);
-			SYNC_COMMANDS.invoke(Bukkit.getServer());
+			syncClientCommands();
 		} catch (Throwable e) {
 			throw Skript.exception(e);
 		}
@@ -267,7 +266,7 @@ public final class ScriptCommandRegistrar {
 			Bukkit.reloadData();
 			return;
 		}
-		assert SET_VALID != null && INVALIDATE != null && REMOVE_COMMAND != null && SYNC_COMMANDS != null;
+		assert SET_VALID != null && INVALIDATE != null && REMOVE_COMMAND != null;
 
 		try {
 			SET_VALID.invoke(commandRegistrar);
@@ -286,7 +285,7 @@ public final class ScriptCommandRegistrar {
 
 			PENDING_UNREGISTRATIONS.clear();
 			INVALIDATE.invoke(commandRegistrar);
-			SYNC_COMMANDS.invoke(Bukkit.getServer());
+			syncClientCommands();
 		} catch (Throwable e) {
 			throw Skript.exception(e);
 		}
@@ -309,6 +308,19 @@ public final class ScriptCommandRegistrar {
 	 */
 	public static Set<ScriptBrigadierCommand> getCommands() {
 		return Set.copyOf(REGISTERED_COMMANDS.keySet());
+	}
+
+	private static void syncClientCommands() {
+		if (!Skript.getInstance().isEnabled()) {
+			return;
+		}
+		// we delay to the next tick to prevent updating from happening given there may be further modification this tick
+		// i.e., in the case of a script reload
+		Bukkit.getScheduler().runTask(plugin, () -> {
+			for (Player player : Bukkit.getOnlinePlayers()) {
+				player.updateCommands();
+			}
+		});
 	}
 
 	/**
