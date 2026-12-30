@@ -310,13 +310,21 @@ public final class ScriptCommandRegistrar {
 		return Set.copyOf(REGISTERED_COMMANDS.keySet());
 	}
 
+	private static volatile boolean clientSyncPending;
+
 	private static void syncClientCommands() {
 		if (!Skript.getInstance().isEnabled()) {
 			return;
 		}
 		// we delay to the next tick to prevent updating from happening given there may be further modification this tick
 		// i.e., in the case of a script reload
+		// scripts that load one after another in a tick share one update: the whole tree goes to every player each time
+		if (clientSyncPending) {
+			return;
+		}
+		clientSyncPending = true;
 		Bukkit.getScheduler().runTask(plugin, () -> {
+			clientSyncPending = false;
 			for (Player player : Bukkit.getOnlinePlayers()) {
 				player.updateCommands();
 			}
