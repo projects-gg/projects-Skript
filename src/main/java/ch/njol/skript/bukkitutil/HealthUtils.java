@@ -63,7 +63,7 @@ public class HealthUtils {
 	 * @return How many hearts the entity can have at most
 	 */
 	public static double getMaxHealth(Damageable damageable) {
-		AttributeInstance attributeInstance = ((Attributable) damageable).getAttribute(MAX_HEALTH);
+		AttributeInstance attributeInstance = AttributeUtils.get((Attributable) damageable, MAX_HEALTH);
 		assert attributeInstance != null;
 		return attributeInstance.getValue() / 2;
 	}
@@ -75,9 +75,11 @@ public class HealthUtils {
 	 * @param health How many hearts the entity can have at most
 	 */
 	public static void setMaxHealth(Damageable damageable, double health) {
-		AttributeInstance attributeInstance = ((Attributable) damageable).getAttribute(MAX_HEALTH);
-		assert attributeInstance != null;
-		attributeInstance.setBaseValue(health * 2);
+		AttributeUtils.change(() -> {
+			AttributeInstance attributeInstance = ((Attributable) damageable).getAttribute(MAX_HEALTH);
+			assert attributeInstance != null;
+			attributeInstance.setBaseValue(health * 2);
+		});
 	}
 
 	/**

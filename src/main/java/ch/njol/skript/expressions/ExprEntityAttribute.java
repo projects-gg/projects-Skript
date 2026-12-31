@@ -1,6 +1,7 @@
 package ch.njol.skript.expressions;
 
 import ch.njol.skript.Skript;
+import ch.njol.skript.bukkitutil.AttributeUtils;
 import ch.njol.skript.classes.Changer.ChangeMode;
 import ch.njol.skript.doc.Description;
 import ch.njol.skript.doc.Example;
@@ -79,7 +80,12 @@ public class ExprEntityAttribute extends PropertyExpression<Entity, Number> {
 	public void change(Event event, @Nullable Object[] delta, ChangeMode mode) {
 		Attribute attribute = attributes.getSingle(event);
 		double deltaValue = delta == null ? 0 : ((Number) delta[0]).doubleValue();
-		for (Entity entity : getExpr().getArray(event)) {
+		Entity[] entities = getExpr().getArray(event);
+		AttributeUtils.change(() -> change(entities, attribute, deltaValue, mode));
+	}
+
+	private static void change(Entity[] entities, @Nullable Attribute attribute, double deltaValue, ChangeMode mode) {
+		for (Entity entity : entities) {
 			AttributeInstance instance = getAttribute(entity, attribute);
 			if (instance != null) {
 				switch(mode) {
@@ -121,7 +127,7 @@ public class ExprEntityAttribute extends PropertyExpression<Entity, Number> {
 	@Nullable
 	private static AttributeInstance getAttribute(Entity entity, @Nullable Attribute attribute) {
 	    if (attribute != null && entity instanceof Attributable) {
-	        return ((Attributable) entity).getAttribute(attribute);
+	        return AttributeUtils.get((Attributable) entity, attribute);
 	    }
 	   return null;
 	}
